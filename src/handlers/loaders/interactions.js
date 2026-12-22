@@ -17,59 +17,74 @@ async function getAllInteractionFiles(directory, fileList = []) {
 
     if (entry.isDirectory()) {
       await getAllInteractionFiles(entryPath, fileList);
-    } else if (entry.name.endsWith('.js')) {
+    } else if (entry.isFile() && entry.name.endsWith('.js')) {
       fileList.push(entryPath);
     }
   }
 
-  return fileList;
+  return fileList.sort();
 }
 
-export default async (client) => {
-  try {
-    const interactionsPath = join(__dirname, '../../interactions');
+export default async function loadInteractions(client) {
+  const interactionsPath = join(__dirname, '../../interactions');
+  const failures = [];
 
-    for (const type of interactionTypes) {
-      const typePath = join(interactionsPath, type);
+  for (const type of interactionTypes) {
+    const typePath = join(interactionsPath, type);
+    let interactionFiles;
+
+    try {
+      interactionFiles = await getAllInteractionFiles(typePath);
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        logger.debug(`No ${type} directory found, skipping...`);
+        continue;
+      }
+
+      failures.push(`Unable to read ${type}: ${error.message}`);
+      continue;
+    }
+
+    if (!client[type] || typeof client[type].set !== 'function') {
+      failures.push(`Client collection "${type}" is missing or invalid`);
+      continue;
+    }
+
+    let loadedCount = 0;
+
+    for (const filePath of interactionFiles) {
+      const relativePath = filePath.slice(interactionsPath.length + 1).replace(/\\/g, '/');
 
       try {
-        const interactionFiles = await getAllInteractionFiles(typePath);
-        let loadedCount = 0;
+        const module = await import(pathToFileURL(filePath).href);
+        const moduleExport = module.default;
+        const interactions = Array.isArray(moduleExport) ? moduleExport : [moduleExport];
 
-        for (const filePath of interactionFiles) {
-          const relativePath = filePath.slice(interactionsPath.length + 1).replace(/\\/g, '/');
-          const fileName = relativePath.split('/').pop();
+        if (interactions.length === 0 || interactions.some(interaction =>
+          !interaction || typeof interaction.name !== 'string' || typeof interaction.execute !== 'function'
+        )) {
+          throw new Error('Module must export an interaction or an array of interactions with name and execute()');
+        }
 
-          try {
-            const module = await import(pathToFileURL(filePath).href);
-            const moduleExport = module.default;
-            const interactions = Array.isArray(moduleExport) ? moduleExport : [moduleExport];
-
-            for (const interaction of interactions) {
-              if (!interaction?.name || !interaction?.execute) {
-                logger.warn(`Interaction ${relativePath} in ${type} is missing required properties.`);
-                continue;
-              }
-
-              client[type].set(interaction.name, interaction);
-              loadedCount += 1;
-              logger.info(`Loaded ${type.slice(0, -1)}: ${interaction.name} (${fileName})`);
-            }
-          } catch (error) {
-            logger.error(`Error loading interaction ${relativePath} in ${type}:`, error);
+        for (const interaction of interactions) {
+          if (client[type].has(interaction.name)) {
+            throw new Error(`Duplicate interaction handler ID "${interaction.name}"`);
           }
-        }
 
-        logger.info(`Loaded ${loadedCount} ${type}`);
-      } catch (error) {
-        if (error.code !== 'ENOENT') {
-          logger.error(`Error loading ${type}:`, error);
-        } else {
-          logger.debug(`No ${type} directory found, skipping...`);
+          client[type].set(interaction.name, interaction);
+          loadedCount += 1;
+          logger.info(`Loaded ${type.slice(0, -1)}: ${interaction.name} (${relativePath.split('/').pop()})`);
         }
+      } catch (error) {
+        failures.push(`${relativePath}: ${error.message}`);
+        logger.error(`Error loading interaction ${relativePath} in ${type}:`, error);
       }
     }
-  } catch (error) {
-    logger.error('Error loading interactions:', error);
+
+    logger.info(`Loaded ${loadedCount} ${type}`);
   }
-};
+
+  if (failures.length > 0) {
+    throw new Error(`Interaction handler loading failed:\n- ${failures.join('\n- ')}`);
+  }
+}
