@@ -172,7 +172,17 @@ async function handleVerification(member, guild, verificationConfig, client) {
     try {
         const result = await autoVerifyOnJoin(client, guild, member, verificationConfig);
 
-        if (!result.autoVerified && verificationConfig.enabled && verificationConfig.unverifiedRoleId) {
+        const alreadyHasVerificationRole = [
+            verificationConfig.roleId,
+            verificationConfig.autoVerify?.roleId
+        ].filter(Boolean).some(roleId => member.roles.cache.has(roleId));
+
+        if (
+            !result.autoVerified &&
+            !alreadyHasVerificationRole &&
+            verificationConfig.enabled &&
+            verificationConfig.unverifiedRoleId
+        ) {
             await assignRolesSafely(member, [verificationConfig.unverifiedRoleId]);
         }
 
