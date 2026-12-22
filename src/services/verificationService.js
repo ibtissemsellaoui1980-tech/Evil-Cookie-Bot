@@ -91,7 +91,34 @@ export async function verifyUser(client, guildId, userId, options = {}) {
         await checkVerificationCooldown(userId, guildId, defaultCooldownMs);
         await trackVerificationAttempt(userId, guildId, defaultMaxAttempts, defaultAttemptWindowMs);
 
+        const unverifiedRoleId = guildConfig.verification.unverifiedRoleId;
+        const unverifiedRole = unverifiedRoleId ? guild.roles.cache.get(unverifiedRoleId) : null;
+        if (unverifiedRoleId && !unverifiedRole) {
+            throw createError(
+                'Unverified role not found',
+                ErrorTypes.CONFIGURATION,
+                'The configured unverified role was deleted. Update it in the verification dashboard.',
+                { guildId, unverifiedRoleId }
+            );
+        }
+        if (unverifiedRole && !(await validateBotCanAssignRole(guild, unverifiedRole.id))) {
+            throw createError(
+                'Bot cannot manage unverified role',
+                ErrorTypes.PERMISSION,
+                'I cannot remove the unverified role. Check my Manage Roles permission and role hierarchy.',
+                { guildId, roleId: unverifiedRole.id }
+            );
+        }
+
         await member.roles.add(verifiedRole.id, `User verified (${source})`);
+        if (unverifiedRole && member.roles.cache.has(unverifiedRole.id)) {
+            try {
+                await member.roles.remove(unverifiedRole.id, 'Member completed verification');
+            } catch (error) {
+                await member.roles.remove(verifiedRole.id, 'Verification role rollback after unverified-role removal failed').catch(() => {});
+                throw error;
+            }
+        }
 
         logVerificationAction(client, guildId, userId, 'verified', {
             source,
@@ -236,6 +263,28 @@ export async function autoVerifyOnJoin(client, guild, member, verificationConfig
         }
 
         await member.roles.add(verifiedRole.id, 'Auto-verified on join');
+        const unverifiedRoleId = verificationConfig.unverifiedRoleId;
+        const unverifiedRole = unverifiedRoleId ? guild.roles.cache.get(unverifiedRoleId) : null;
+        if (unverifiedRole && member.roles.cache.has(unverifiedRole.id)) {
+            try {
+                if (await validateBotCanAssignRole(guild, unverifiedRole.id)) {
+                    await member.roles.remove(unverifiedRole.id, 'Member was automatically verified');
+                } else {
+                    logger.warn('Auto-verified member still has unverified role because the bot cannot manage it.', {
+                        guildId: guild.id,
+                        userId: member.id,
+                        roleId: unverifiedRole.id
+                    });
+                }
+            } catch (error) {
+                logger.warn('Could not remove unverified role after automatic verification.', {
+                    guildId: guild.id,
+                    userId: member.id,
+                    roleId: unverifiedRole.id,
+                    error: error.message
+                });
+            }
+        }
 
         logVerificationAction(client, guild.id, member.id, 'auto_verified', {
             criteria: verificationConfig.autoVerify.criteria,
@@ -353,8 +402,30 @@ export async function removeVerification(client, guildId, userId, options = {}) 
             };
         }
 
+        const unverifiedRoleId = guildConfig.verification.unverifiedRoleId;
+        const unverifiedRole = unverifiedRoleId ? guild.roles.cache.get(unverifiedRoleId) : null;
+        if (unverifiedRoleId && !unverifiedRole) {
+            throw createError(
+                'Unverified role not found',
+                ErrorTypes.CONFIGURATION,
+                'The configured unverified role was deleted. Update it in the verification dashboard.',
+                { guildId, unverifiedRoleId }
+            );
+        }
+        if (unverifiedRole && !(await validateBotCanAssignRole(guild, unverifiedRole.id))) {
+            throw createError(
+                'Bot cannot assign unverified role',
+                ErrorTypes.PERMISSION,
+                'I cannot restore the unverified role. Check my Manage Roles permission and role hierarchy.',
+                { guildId, roleId: unverifiedRole.id }
+            );
+        }
+
+        if (unverifiedRole && !member.roles.cache.has(unverifiedRole.id)) {
+            await member.roles.add(unverifiedRole.id, 'Verification removed; restore unverified access');
+        }
         await member.roles.remove(
-            verifiedRole.id, 
+            verifiedRole.id,
             `Verification removed by ${moderatorId || 'system'}: ${reason}`
         );
 
@@ -416,6 +487,18 @@ export async function validateVerificationSetup(guild, verificationConfig) {
             "The verified role was deleted. Please run `/verification setup` again.",
             { roleId: verificationConfig.roleId, guildId: guild.id }
         );
+    }
+
+    if (verificationConfig.unverifiedRoleId) {
+        const unverifiedRole = guild.roles.cache.get(verificationConfig.unverifiedRoleId);
+        if (!unverifiedRole || unverifiedRole.id === verifiedRole.id || unverifiedRole.managed || unverifiedRole.position >= botMember.roles.highest.position) {
+            throw createError(
+                'Invalid unverified role configuration',
+                ErrorTypes.CONFIGURATION,
+                'The configured unverified role is missing or cannot be managed. Update it in the verification dashboard.',
+                { guildId: guild.id, unverifiedRoleId: verificationConfig.unverifiedRoleId }
+            );
+        }
     }
 
     if (verificationConfig.channelId) {
