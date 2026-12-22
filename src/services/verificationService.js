@@ -506,7 +506,7 @@ export async function validateVerificationSetup(guild, verificationConfig) {
 
     if (verificationConfig.unverifiedRoleId) {
         const unverifiedRole = guild.roles.cache.get(verificationConfig.unverifiedRoleId);
-        if (!unverifiedRole || unverifiedRole.id === verifiedRole.id || unverifiedRole.managed || unverifiedRole.position >= botMember.roles.highest.position) {
+        if (!unverifiedRole || unverifiedRole.id === guild.id || unverifiedRole.id === verifiedRole.id || unverifiedRole.managed || unverifiedRole.position >= botMember.roles.highest.position) {
             throw createError(
                 'Invalid unverified role configuration',
                 ErrorTypes.CONFIGURATION,
