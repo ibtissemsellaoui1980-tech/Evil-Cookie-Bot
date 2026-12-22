@@ -167,24 +167,23 @@ export default {
 };
 
 async function handleVerification(member, guild, verificationConfig, client) {
-    const { autoVerifyOnJoin } = await import('../services/verificationService.js');
-    
+    const alreadyHasVerificationRole = [
+        verificationConfig.roleId,
+        verificationConfig.autoVerify?.roleId
+    ].filter(Boolean).some(roleId => member.roles.cache.has(roleId));
+
+    if (
+        verificationConfig.enabled &&
+        verificationConfig.unverifiedRoleId &&
+        !alreadyHasVerificationRole &&
+        !member.roles.cache.has(verificationConfig.unverifiedRoleId)
+    ) {
+        await assignRolesSafely(member, [verificationConfig.unverifiedRoleId]);
+    }
+
     try {
+        const { autoVerifyOnJoin } = await import('../services/verificationService.js');
         const result = await autoVerifyOnJoin(client, guild, member, verificationConfig);
-
-        const alreadyHasVerificationRole = [
-            verificationConfig.roleId,
-            verificationConfig.autoVerify?.roleId
-        ].filter(Boolean).some(roleId => member.roles.cache.has(roleId));
-
-        if (
-            !result.autoVerified &&
-            !alreadyHasVerificationRole &&
-            verificationConfig.enabled &&
-            verificationConfig.unverifiedRoleId
-        ) {
-            await assignRolesSafely(member, [verificationConfig.unverifiedRoleId]);
-        }
 
         if (result.autoVerified) {
             logger.info('User auto-verified on join', {
