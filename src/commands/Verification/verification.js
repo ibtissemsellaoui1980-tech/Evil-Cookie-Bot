@@ -29,6 +29,12 @@ export default {
                         .setDescription("Role to give to verified users")
                         .setRequired(true)
                 )
+                .addRoleOption(option =>
+                    option
+                        .setName("unverified_role")
+                        .setDescription("Optional role to give members until they verify")
+                        .setRequired(false)
+                )
                 .addStringOption(option =>
                     option
                         .setName("message")
@@ -99,6 +105,7 @@ export default {
 async function handleSetup(interaction, guild, client) {
     const verificationChannel = interaction.options.getChannel("verification_channel");
     const verifiedRole = interaction.options.getRole("verified_role");
+    const unverifiedRole = interaction.options.getRole("unverified_role");
     const message = interaction.options.getString("message") || botConfig.verification.defaultMessage;
     const buttonText = interaction.options.getString("button_text") || botConfig.verification.defaultButtonText;
     const botMember = guild.members.me;
@@ -148,7 +155,26 @@ async function handleSetup(interaction, guild, client) {
         );
     }
 
+    if (unverifiedRole) {
+        if (unverifiedRole.id === guild.id || unverifiedRole.managed || unverifiedRole.id === verifiedRole.id) {
+            throw createError(
+                'Invalid unverified role selected',
+                ErrorTypes.VALIDATION,
+                'Choose a normal unverified role that is different from the verified role.',
+                { roleId: unverifiedRole.id, verifiedRoleId: verifiedRole.id, managed: unverifiedRole.managed }
+            );
+        }
+    }
+
     const botRole = botMember.roles.highest;
+    if (unverifiedRole && unverifiedRole.position >= botRole.position) {
+        throw createError(
+            'Unverified role hierarchy error',
+            ErrorTypes.PERMISSION,
+            'The unverified role must be below my highest role in the server role hierarchy.',
+            { rolePosition: unverifiedRole.position, botRolePosition: botRole.position }
+        );
+    }
     if (verifiedRole.position >= botRole.position) {
         throw createError(
             "Role hierarchy error",
@@ -158,6 +184,7 @@ async function handleSetup(interaction, guild, client) {
         );
     }
 
+    const guildConfig = await getGuildConfig(client, guild.id);
     await InteractionHelper.safeDefer(interaction);
 
     const verifyEmbed = createEmbed({
@@ -184,6 +211,7 @@ async function handleSetup(interaction, guild, client) {
         channelId: verificationChannel.id,
         messageId: verifyMessage.id,
         roleId: verifiedRole.id,
+        unverifiedRoleId: unverifiedRole?.id || null,
         message: message,
         buttonText: buttonText
     };
@@ -196,6 +224,7 @@ async function handleSetup(interaction, guild, client) {
             [
                 `Channel: ${verificationChannel}`,
                 `Verified Role: ${verifiedRole}`,
+                `Unverified Role: ${unverifiedRole || 'Not configured'}`,
                 `Button Text: ${buttonText}`
             ].join('\n')
         )]
