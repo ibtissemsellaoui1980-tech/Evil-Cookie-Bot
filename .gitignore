@@ -8,6 +8,7 @@ lerna-debug.log*
 .pnpm-debug.log*
 
 # Local development files
+/data/
 .local/
 attached_assets/
 
