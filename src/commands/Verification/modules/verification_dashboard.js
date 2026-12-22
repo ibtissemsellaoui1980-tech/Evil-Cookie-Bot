@@ -503,7 +503,7 @@ async function handleUnverifiedRole(selectInteraction, rootInteraction, cfg, gui
         .setPlaceholder('Select the unverified role...')
         .setMaxValues(1);
 
-    await selectInteraction.followUp({
+    const rolePrompt = await selectInteraction.followUp({
         embeds: [
             new EmbedBuilder()
                 .setTitle('Change Unverified Role')
@@ -514,7 +514,7 @@ async function handleUnverifiedRole(selectInteraction, rootInteraction, cfg, gui
         flags: MessageFlags.Ephemeral,
     });
 
-    const roleCollector = rootInteraction.channel.createMessageComponentCollector({
+    const roleCollector = rolePrompt.createMessageComponentCollector({
         componentType: ComponentType.RoleSelect,
         filter: i => i.user.id === selectInteraction.user.id && i.customId === 'verif_cfg_unverified_role',
         time: 60_000,
