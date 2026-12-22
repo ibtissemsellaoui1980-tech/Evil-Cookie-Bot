@@ -59,6 +59,7 @@ export async function loadCommands(client) {
     logger.info(`Found ${commandFiles.length} command files to load`);
     
     const uniqueCommandNames = new Set();
+    const loadFailures = [];
     
     for (const filePath of commandFiles) {
         try {
@@ -72,7 +73,9 @@ export async function loadCommands(client) {
             const command = commandModule.default || commandModule;
             
             if (!command.data || !command.execute) {
-                logger.warn(`Command at ${filePath} is missing required "data" or "execute" property.`);
+                const message = `Command at ${filePath} is missing required "data" or "execute" property.`;
+                logger.error(message);
+                loadFailures.push(message);
                 continue;
             }
             
@@ -98,9 +101,14 @@ export async function loadCommands(client) {
             
         } catch (error) {
             logger.error(`Error loading command from ${filePath}:`, error);
+            loadFailures.push(`${filePath}: ${error.message}`);
         }
     }
-    
+
+    if (loadFailures.length > 0) {
+        throw new Error(`Command loading failed:\n- ${loadFailures.join('\n- ')}`);
+    }
+
     const commandsWithSubcommands = Array.from(client.commands.values()).filter(cmd => {
         const subcommands = getSubcommandInfo(cmd.data.toJSON());
         return subcommands.length > 0;
