@@ -141,4 +141,4 @@ const changeBotPfp = {
   execute
 };
 
-export default [changeBotNick, changeBotPfp];
+export default changeBotNick;
