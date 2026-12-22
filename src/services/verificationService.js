@@ -80,6 +80,10 @@ export async function verifyUser(client, guildId, userId, options = {}) {
         }
 
         if (member.roles.cache.has(verifiedRole.id)) {
+            const existingUnverifiedRoleId = guildConfig.verification.unverifiedRoleId;
+            if (existingUnverifiedRoleId && member.roles.cache.has(existingUnverifiedRoleId)) {
+                await member.roles.remove(existingUnverifiedRoleId, 'Remove stale unverified role from already-verified member');
+            }
             return {
                 status: 'already_verified',
                 userId,
@@ -255,6 +259,17 @@ export async function autoVerifyOnJoin(client, guild, member, verificationConfig
         }
 
         if (member.roles.cache.has(verifiedRole.id)) {
+            const existingUnverifiedRoleId = verificationConfig.unverifiedRoleId;
+            if (existingUnverifiedRoleId && member.roles.cache.has(existingUnverifiedRoleId)) {
+                await member.roles.remove(existingUnverifiedRoleId, 'Remove stale unverified role from already-verified member').catch(error => {
+                    logger.warn('Could not remove stale unverified role from an already-verified member.', {
+                        guildId: guild.id,
+                        userId: member.id,
+                        roleId: existingUnverifiedRoleId,
+                        error: error.message
+                    });
+                });
+            }
             return {
                 autoVerified: false,
                 reason: 'already_verified',
