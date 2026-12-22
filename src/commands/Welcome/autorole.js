@@ -59,9 +59,16 @@ export default {
         if (subcommand === 'add') {
             const role = options.getRole('role');
 
-if (role.position >= guild.members.me.roles.highest.position) {
+            const botMember = guild.members.me;
+            if (!botMember?.permissions.has(PermissionFlagsBits.ManageRoles)) {
+                return await replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'I need **Manage Roles** to assign AutoRoles.' });
+            }
+            if (role.id === guild.id || role.managed) {
+                return await replyUserError(interaction, { type: ErrorTypes.USER_INPUT, message: 'Choose a normal, assignable role.' });
+            }
+            if (role.position >= botMember.roles.highest.position) {
                 logger.warn(`[Autorole] User ${interaction.user.tag} tried to add role ${role.name} (${role.id}) higher than bot's highest role in ${guild.name}`);
-                return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'I can\'t assign roles that are higher than my highest role.' });
+                return await replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'I can\'t assign roles that are higher than my highest role.' });
             }
 
             try {
