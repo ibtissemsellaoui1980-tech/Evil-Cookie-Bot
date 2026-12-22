@@ -14,13 +14,22 @@ export default {
   async execute(client) {
     try {
       try {
-        const presence = client.user.setPresence(config.bot.presence);
-        startupLog(`Configured presence submitted: ${JSON.stringify(presence.activities.map(activity => ({
-          name: activity.name,
-          type: activity.type,
-          url: activity.url ?? null,
-          buttons: activity.buttons ?? [],
-        }))) }`);
+        const requestedPresence = {
+          status: config.bot.presence?.status || "online",
+          activities: (config.bot.presence?.activities || []).map(activity => ({
+            name: activity.name,
+            type: activity.type,
+            ...(activity.url ? { url: activity.url } : {}),
+          })),
+        };
+
+        const appliedPresence = client.user.setPresence(requestedPresence);
+        startupLog(`Presence set: status=${requestedPresence.status}, activities=${JSON.stringify(
+          appliedPresence.activities.map(activity => ({
+            name: activity.name,
+            type: activity.type,
+          }))
+        )}`);
       } catch (presenceError) {
         logger.error("Failed to set configured presence:", presenceError);
       }
