@@ -158,6 +158,9 @@ function collectCommandPayloads(client) {
         }
     }
 
+    commands.sort((a, b) => a.name.localeCompare(b.name));
+    totalSubcommands = commands.reduce((total, command) => total + getSubcommandInfo(command).length, 0);
+
     return { commands, totalSubcommands };
 }
 
@@ -235,15 +238,14 @@ function prepareCommandsForRegistration(commands) {
         logger.warn(`Command count (${commands.length}) is near Discord's ${MAX_COMMANDS} global command limit`);
     }
 
-    if (commands.length <= MAX_COMMANDS) {
-        return commands;
+    if (commands.length > MAX_COMMANDS) {
+        const overflow = commands.slice(MAX_COMMANDS).map(command => command.name);
+        logger.warn(
+            `Registering the first ${MAX_COMMANDS} commands globally; ${overflow.length} overflow command(s) will be registered in each joined server: ${overflow.join(', ')}`
+        );
     }
 
-    const overflow = commands.slice(MAX_COMMANDS).map(command => command.name);
-    throw new Error(
-        `Cannot register ${commands.length} global commands: Discord allows at most ${MAX_COMMANDS}. ` +
-        `No commands were silently dropped. Move or consolidate these commands before deployment: ${overflow.join(', ')}`
-    );
+    return commands.slice(0, MAX_COMMANDS);
 }
 
 async function registerGlobalCommands(client, clientId, commands, totalSubcommands) {
@@ -273,12 +275,61 @@ async function registerGlobalCommands(client, clientId, commands, totalSubcomman
     logger.info('Global commands may take up to an hour to appear in all servers on first deploy');
 }
 
+export async function registerGuildOverflowCommands(client, guildId, clientId = client.commandClientId) {
+    if (!Array.isArray(client.commandOverflow)) {
+        return false;
+    }
+
+    if (!clientId || !guildId || !client.rest) {
+        throw new Error('Application ID, guild ID, and Discord REST client are required for guild command registration.');
+    }
+
+    const commands = client.commandOverflow;
+    validateCommands(commands);
+
+    await client.rest.put(
+        `/applications/${clientId}/guilds/${guildId}/commands`,
+        { body: commands }
+    );
+
+    logger.info(
+        `Registered ${commands.length} overflow command(s) in guild ${guildId}.`
+    );
+    return true;
+}
+
 export async function registerCommands(client, options = {}) {
     const { clientId = null } = options;
 
     try {
         const { commands, totalSubcommands } = collectCommandPayloads(client);
-        await registerGlobalCommands(client, clientId, commands, totalSubcommands);
+        const globalCommands = commands.slice(0, MAX_COMMANDS);
+        const overflowCommands = commands.slice(MAX_COMMANDS);
+        const globalSubcommands = globalCommands.reduce(
+            (total, command) => total + getSubcommandInfo(command).length,
+            0
+        );
+
+        client.commandClientId = clientId;
+        client.commandOverflow = overflowCommands;
+
+        validateCommands(overflowCommands);
+        await registerGlobalCommands(client, clientId, globalCommands, globalSubcommands);
+
+        for (const guild of client.guilds.cache.values()) {
+            try {
+                await registerGuildOverflowCommands(client, guild.id, clientId);
+            } catch (guildError) {
+                logger.error(
+                    `Failed to register overflow slash commands in guild ${guild.id}:`,
+                    guildError
+                );
+            }
+        }
+
+        logger.info(
+            `Command registration complete: ${globalCommands.length} global, ${overflowCommands.length} guild-specific, ${commands.length} total.`
+        );
     } catch (error) {
         logger.error('Error registering commands:', error);
         throw error;
