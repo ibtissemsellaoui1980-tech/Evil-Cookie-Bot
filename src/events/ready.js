@@ -13,7 +13,17 @@ export default {
 
   async execute(client) {
     try {
-      client.user.setPresence(config.bot.presence);
+      try {
+        const presence = client.user.setPresence(config.bot.presence);
+        startupLog(`Configured presence submitted: ${JSON.stringify(presence.activities.map(activity => ({
+          name: activity.name,
+          type: activity.type,
+          url: activity.url ?? null,
+          buttons: activity.buttons ?? [],
+        }))) }`);
+      } catch (presenceError) {
+        logger.error("Failed to set configured presence:", presenceError);
+      }
 
       await applyBotNameStyleToAllGuilds(client);
       client.on(Events.UserUpdate, (oldUser, newUser) => {
