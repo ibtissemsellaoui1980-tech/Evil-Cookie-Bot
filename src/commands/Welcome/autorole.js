@@ -3,7 +3,6 @@ import { SlashCommandBuilder, PermissionFlagsBits, ChannelType, EmbedBuilder, Me
 import { getWelcomeConfig, updateWelcomeConfig } from '../../utils/database.js';
 import { logger } from '../../utils/logger.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
-import { getGuildConfig } from '../../services/config/guildConfig.js';
 import { ErrorTypes, replyUserError } from '../../utils/errorHandler.js';
 
 function createAutoroleInfoEmbed(description) {
@@ -60,40 +59,27 @@ export default {
         if (subcommand === 'add') {
             const role = options.getRole('role');
 
-            const guildConfig = await getGuildConfig(client, guild.id);
-            const verificationEnabled = Boolean(guildConfig.verification?.enabled);
-            const autoVerifyEnabled = Boolean(guildConfig.verification?.autoVerify?.enabled);
-
-            if (verificationEnabled || autoVerifyEnabled) {
-                return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'You cannot add AutoRole while the verification system or AutoVerify is enabled. Disable those first.' });
-            }
-            
-            if (role.position >= guild.members.me.roles.highest.position) {
+if (role.position >= guild.members.me.roles.highest.position) {
                 logger.warn(`[Autorole] User ${interaction.user.tag} tried to add role ${role.name} (${role.id}) higher than bot's highest role in ${guild.name}`);
                 return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'I can\'t assign roles that are higher than my highest role.' });
             }
 
             try {
                 const config = await getWelcomeConfig(client, guild.id);
-                const existingRoles = config.roleIds || [];
-                const currentRoleId = existingRoles[0] || null;
+                const existingRoles = Array.isArray(config.roleIds) ? config.roleIds : [];
 
-                if (currentRoleId === role.id) {
+                if (existingRoles.includes(role.id)) {
                     logger.info(`[Autorole] User ${interaction.user.tag} tried to add duplicate role ${role.name} (${role.id}) in ${guild.name}`);
                     return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: `The role ${role} is already set to be auto-assigned.` });
                 }
 
                 await updateWelcomeConfig(client, guild.id, {
-                    roleIds: [role.id]
+                    roleIds: [...new Set([...existingRoles, role.id])]
                 });
 
-                logger.info(`[Autorole] Set single auto-role to ${role.name} (${role.id}) in ${guild.name} by ${interaction.user.tag}`);
+                logger.info(`[Autorole] Added ${role.name} (${role.id}) to auto-assign roles in ${guild.name} by ${interaction.user.tag}`);
                 await InteractionHelper.safeEditReply(interaction, {
-                    embeds: [createAutoroleInfoEmbed(
-                        currentRoleId
-                            ? `✅ Auto-role updated to ${role}. Only one auto-role is allowed.`
-                            : `✅ Auto-role set to ${role}.`
-                    )],
+                    embeds: [createAutoroleInfoEmbed(`✅ Added ${role} to auto-assigned roles. Total configured: ${existingRoles.length + 1}.`)],
                     flags: MessageFlags.Ephemeral
                 });
             } catch (error) {
@@ -133,28 +119,12 @@ export default {
         
         else if (subcommand === 'list') {
             try {
-                const guildConfig = await getGuildConfig(client, guild.id);
-                const verificationEnabled = Boolean(guildConfig.verification?.enabled);
-                const autoVerifyEnabled = Boolean(guildConfig.verification?.autoVerify?.enabled);
-                const conflictSummary = [
-                    verificationEnabled ? 'Verification system is enabled' : null,
-                    autoVerifyEnabled ? 'AutoVerify is enabled' : null
-                ].filter(Boolean).join('\n');
-
                 const config = await getWelcomeConfig(client, guild.id);
-                const autoRoles = Array.isArray(config.roleIds) ? config.roleIds : [];
+                const autoRoles = [...new Set(Array.isArray(config.roleIds) ? config.roleIds : [])];
 
-                const singleRoleIds = autoRoles.length > 1 ? [autoRoles[0]] : autoRoles;
-                if (singleRoleIds.length !== autoRoles.length) {
-                    await updateWelcomeConfig(client, guild.id, {
-                        roleIds: singleRoleIds
-                    });
-                    logger.info(`[Autorole] Trimmed auto-role list to one role in ${interaction.guild.name}`);
-                }
-
-                if (singleRoleIds.length === 0) {
+                if (autoRoles.length === 0) {
                     return InteractionHelper.safeEditReply(interaction, {
-                        embeds: [createAutoroleInfoEmbed(`ℹ️ No role is set to be auto-assigned.${conflictSummary ?`\n\n⚠️ Setup blockers:\n${conflictSummary}`: ''}`)],
+                        embeds: [createAutoroleInfoEmbed(`ℹ️ No roles are set to be auto-assigned.`)],
                         flags: MessageFlags.Ephemeral
                     });
                 }
@@ -163,7 +133,7 @@ export default {
                 const validRoles = [];
                 const invalidRoleIds = [];
                 
-                for (const roleId of singleRoleIds) {
+                for (const roleId of autoRoles) {
                     const role = roles.get(roleId);
                     if (role) {
                         validRoles.push(role);
@@ -174,7 +144,7 @@ export default {
 
                 if (invalidRoleIds.length > 0) {
                     logger.info(`[Autorole] Cleaning up ${invalidRoleIds.length} invalid role(s) from guild ${interaction.guild.name}`);
-                    const updatedRoles = singleRoleIds.filter(id => !invalidRoleIds.includes(id));
+                    const updatedRoles = autoRoles.filter(id => !invalidRoleIds.includes(id));
                     await updateWelcomeConfig(client, guild.id, {
                         roleIds: updatedRoles
                     });
@@ -182,16 +152,16 @@ export default {
 
                 if (validRoles.length === 0) {
                     return InteractionHelper.safeEditReply(interaction, {
-                        embeds: [createAutoroleInfoEmbed(`ℹ️ No valid auto-role found. Any invalid role has been removed.${conflictSummary ?`\n\n⚠️ Setup blockers:\n${conflictSummary}`: ''}`)],
+                        embeds: [createAutoroleInfoEmbed(`ℹ️ No valid AutoRoles found. Invalid role IDs have been removed.`)],
                         flags: MessageFlags.Ephemeral
                     });
                 }
 
                 const embed = new EmbedBuilder()
                     .setColor(getColor('info'))
-                    .setTitle('Auto-Assigned Role')
-                    .setDescription(`${validRoles[0]}${conflictSummary ?`\n\n⚠️ Setup blockers:\n${conflictSummary}`: ''}`)
-                    .setFooter({ text: 'Only one auto-role can be configured.' });
+                    .setTitle('Auto-Assigned Roles')
+                    .setDescription(validRoles.map((role, index) => `**${index + 1}.** ${role}`).join('\n'))
+                    .setFooter({ text: `${validRoles.length} auto-role(s) configured.` });
 
                 await InteractionHelper.safeEditReply(interaction, {
                     embeds: [embed],
