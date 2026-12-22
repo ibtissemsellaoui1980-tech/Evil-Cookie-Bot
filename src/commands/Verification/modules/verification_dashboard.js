@@ -325,16 +325,6 @@ export default {
                     await btnInteraction.deferUpdate().catch(() => null);
 
                     const wasEnabled = cfg.enabled !== false;
-                    const autoVerifyEnabled = Boolean(guildConfig.verification?.autoVerify?.enabled);
-
-                    if (!wasEnabled && autoVerifyEnabled) {
-                        await replyUserError(btnInteraction, {
-                            type: ErrorTypes.CONFIGURATION,
-                            message: 'AutoVerify is currently enabled. Please disable AutoVerify first before enabling the manual Verification system.\n\nRun `/autoverify` to access the AutoVerify dashboard.',
-                        });
-                        return;
-                    }
-
                     cfg.enabled = !wasEnabled;
 
                     if (!cfg.enabled && cfg.channelId && cfg.messageId) {
