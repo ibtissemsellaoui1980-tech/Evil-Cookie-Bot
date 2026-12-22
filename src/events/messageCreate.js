@@ -1,4 +1,5 @@
-import { Events } from 'discord.js';
+import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, ChannelType, PermissionFlagsBits } from 'discord.js';
+import { getAutoReactionConfig, applyConfiguredReaction } from '../services/autoReactionService.js';
 import { logger } from '../utils/logger.js';
 import { getLevelingConfig, getUserLevelData } from '../services/leveling/leveling.js';
 import { addXp } from '../services/leveling/xpSystem.js';
@@ -26,7 +27,118 @@ export default {
   name: Events.MessageCreate,
   async execute(message, client) {
     try {
-      if (message.author.bot || !message.guild) return;
+      if (!message.guild) return;
+
+      try {
+        const autoReactions = await getAutoReactionConfig(client, message.guild.id);
+        const configuredReaction = autoReactions.channels?.[message.channel.id];
+        if (configuredReaction?.emoji) await applyConfiguredReaction(message, configuredReaction.emoji);
+      } catch (error) {
+        logger.error('Error applying automatic message reaction:', error);
+      }
+
+      if (message.author.bot) return;
+
+      try {
+        const honeypotKey = `guild:${message.guild.id}:honeypot`;
+        const honeypotConfig = await client.db.get(honeypotKey);
+        if (honeypotConfig?.channelId === message.channel.id) {
+          const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
+          if (!member || member.id === message.guild.ownerId || member.permissions.has(PermissionFlagsBits.Administrator) || !member.bannable) {
+            return;
+          }
+
+          try {
+            await message.guild.members.ban(member.id, {
+              deleteMessageSeconds: 604800,
+              reason: 'Honeypot softban: message sent in the designated honeypot channel.'
+            });
+            try {
+              await message.guild.members.unban(member.id, 'Honeypot softban completed; user may rejoin.');
+            } catch (unbanError) {
+              logger.error(`Honeypot softban could not unban user ${member.id}:`, unbanError);
+              throw new Error(`Honeypot ban succeeded but unban failed for ${member.id}: ${unbanError.message}`);
+            }
+
+            let inviteLink = honeypotConfig.inviteUrl || (message.guild.vanityURLCode
+              ? `https://discord.gg/${message.guild.vanityURLCode}`
+              : null);
+
+            if (!inviteLink) {
+              const botMember = message.guild.members.me;
+              const inviteChannels = [
+                message.guild.systemChannel,
+                ...message.guild.channels.cache.values()
+              ].filter((channel, index, channels) =>
+                channel &&
+                channels.findIndex(item => item.id === channel.id) === index &&
+                [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type) &&
+                channel.id !== message.channel.id &&
+                channel.permissionsFor(botMember)?.has(PermissionFlagsBits.CreateInstantInvite)
+              );
+
+              for (const inviteChannel of inviteChannels) {
+                try {
+                  const invite = await inviteChannel.createInvite({
+                    maxAge: 0,
+                    maxUses: 0,
+                    unique: true,
+                    reason: 'Permanent honeypot rejoin invite'
+                  });
+                  inviteLink = invite.url;
+                  await client.db.set(honeypotKey, {
+                    ...honeypotConfig,
+                    inviteUrl: inviteLink,
+                    inviteChannelId: inviteChannel.id
+                  });
+                  break;
+                } catch (error) {
+                  logger.warn(`Could not create the permanent honeypot rejoin invite in ${inviteChannel.id}:`, error);
+                }
+              }
+            }
+
+            const dmText = inviteLink
+              ? `You have triggered the honeypot in ${message.guild.name}. If you accidentally typed in the honeypot channel, consider rejoining the server: ${inviteLink}`
+              : `You have triggered the honeypot in ${message.guild.name}. If you accidentally typed in the honeypot channel, please contact a server staff member for a rejoin invite.`;
+            await member.send({ content: dmText }).catch(error => {
+              logger.warn(`Could not DM honeypot-kicked user ${member.id}:`, error);
+            });
+
+            const history = Array.isArray(honeypotConfig.kickHistory) ? honeypotConfig.kickHistory : [];
+            const updated = {
+              ...honeypotConfig,
+              kicks: (Number(honeypotConfig.kicks) || 0) + 1,
+              kickHistory: [{ userId: member.id, username: member.user.tag || member.user.username, timestamp: Date.now() }, ...history].slice(0, 50)
+            };
+            await client.db.set(honeypotKey, updated);
+
+            const botAvatar = client.user.displayAvatarURL({ extension: 'png', size: 256 });
+            const counterEmbed = new EmbedBuilder()
+              .setColor(0x111111)
+              .setTitle('DO NOT SEND MESSAGES IN THIS CHANNEL')
+              .setDescription('This channel is used to catch spam bots.\\nAny messages sent here will result in a softban.')
+              .setThumbnail(botAvatar);
+            const row = new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setCustomId(`honeypot_kicks:${message.guild.id}`)
+                .setLabel(`🍯 Kicks: ${updated.kicks}`)
+                .setStyle(ButtonStyle.Secondary)
+            );
+
+            const recent = await message.channel.messages.fetch({ limit: 10 }).catch(() => null);
+            const statusMessage = recent?.find(item => item.author.id === client.user.id && item.embeds.length);
+            if (statusMessage) await statusMessage.edit({ embeds: [counterEmbed], components: [row] }).catch(() => {});
+          } catch (error) {
+            logger.error('Honeypot softban failed:', error);
+          }
+          return;
+        }
+      } catch (error) {
+        logger.error('Error processing honeypot message:', error);
+      }
+
+      if (message.author.bot) return;
 
       logger.debug(`Message received from ${message.author.tag}: ${message.content}`);
 
