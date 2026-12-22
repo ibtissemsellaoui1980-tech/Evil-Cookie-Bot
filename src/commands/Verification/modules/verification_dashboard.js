@@ -1,6 +1,7 @@
 import { botConfig, getColor } from '../../../config/bot.js';
 import {
     ActionRowBuilder,
+    PermissionFlagsBits,
     StringSelectMenuBuilder,
     StringSelectMenuOptionBuilder,
     ModalBuilder,
