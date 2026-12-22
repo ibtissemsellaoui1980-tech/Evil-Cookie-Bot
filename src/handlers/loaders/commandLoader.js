@@ -68,7 +68,7 @@ export async function loadCommands(client) {
             const commandDir = path.dirname(filePath);
             const category = path.basename(commandDir);
             
-            const commandModule = await import(`file://${filePath}`);
+            const commandModule = await import(pathToFileURL(filePath).href);
             const command = commandModule.default || commandModule;
             
             if (!command.data || !command.execute) {
@@ -81,11 +81,12 @@ export async function loadCommands(client) {
             
             const primaryCommandName = command.data.name;
             
-            if (!uniqueCommandNames.has(primaryCommandName)) {
-                uniqueCommandNames.add(primaryCommandName);
-                
-                client.commands.set(primaryCommandName, command);
+            if (uniqueCommandNames.has(primaryCommandName)) {
+                throw new Error(`Duplicate slash command name "${primaryCommandName}" found in ${normalizedPath}`);
             }
+
+            uniqueCommandNames.add(primaryCommandName);
+            client.commands.set(primaryCommandName, command);
             
             const subcommands = getSubcommandInfo(command.data.toJSON());
             
@@ -230,10 +231,11 @@ function prepareCommandsForRegistration(commands) {
         return commands;
     }
 
-    logger.warn(`Command count (${commands.length}) exceeds Discord limit (${MAX_COMMANDS}), truncating...`);
-    const truncated = commands.slice(0, MAX_COMMANDS);
-    logger.info(`Truncated to ${truncated.length} commands for registration`);
-    return truncated;
+    const overflow = commands.slice(MAX_COMMANDS).map(command => command.name);
+    throw new Error(
+        `Cannot register ${commands.length} global commands: Discord allows at most ${MAX_COMMANDS}. ` +
+        `No commands were silently dropped. Move or consolidate these commands before deployment: ${overflow.join(', ')}`
+    );
 }
 
 async function registerGlobalCommands(client, clientId, commands, totalSubcommands) {
