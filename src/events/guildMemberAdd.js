@@ -171,7 +171,11 @@ async function handleVerification(member, guild, verificationConfig, client) {
     
     try {
         const result = await autoVerifyOnJoin(client, guild, member, verificationConfig);
-        
+
+        if (!result.autoVerified && verificationConfig.enabled && verificationConfig.unverifiedRoleId) {
+            await assignRolesSafely(member, [verificationConfig.unverifiedRoleId]);
+        }
+
         if (result.autoVerified) {
             logger.info('User auto-verified on join', {
                 guildId: guild.id,
