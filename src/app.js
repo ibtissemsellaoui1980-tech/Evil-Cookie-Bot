@@ -323,11 +323,9 @@ class TitanBot extends Client {
   }
 
   async registerCommands() {
-    try {
-      await registerSlashCommands(this, { clientId: this.config.bot.clientId });
-    } catch (error) {
-      logger.error('Error registering commands:', error);
-    }
+    // Registration failures must reach start(), otherwise the bot can report ONLINE
+    // while its slash commands were never published.
+    await registerSlashCommands(this, { clientId: this.config.bot.clientId });
   }
 
   async shutdown(reason = 'UNKNOWN') {
