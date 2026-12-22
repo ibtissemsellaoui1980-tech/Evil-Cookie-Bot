@@ -138,8 +138,6 @@ export default {
         logger.error('Error processing honeypot message:', error);
       }
 
-      if (message.author.bot) return;
-
       logger.debug(`Message received from ${message.author.tag}: ${message.content}`);
 
       const countingProcessed = await handleCountingGame(message, client);
