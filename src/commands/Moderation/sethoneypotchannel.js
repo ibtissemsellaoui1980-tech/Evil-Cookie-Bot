@@ -36,7 +36,7 @@ export default {
         const embed = new EmbedBuilder()
             .setColor(0x111111)
             .setTitle('DO NOT SEND MESSAGES IN THIS CHANNEL')
-            .setDescription('This channel is used to catch spam bots.\nAny messages sent here will result in a kick.')
+            .setDescription('This channel is used to catch spam bots.\nMessages sent here trigger a softban (ban and immediate unban).')
             .setThumbnail(avatar);
         const row = new ActionRowBuilder().addComponents(
             new ButtonBuilder()
