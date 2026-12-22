@@ -4,12 +4,9 @@ import botConfig from '../config/bot.js';
 // Discord's per-server display-name styles are undocumented and may change.
 // Current observed member shape: display_name_styles: { font_id, effect_id, colors }.
 const BOT_NAME_STYLE = {
-  display_name_styles: {
-    font_id: 14, // Mainframe (Orbitron)
-    effect_id: 2, // Gradient
-    // Purple-to-lavender gradient: distinct from IBABW's gold/black palette.
-    colors: [0x7C3AED, 0xC4B5FD]
-  }
+  display_name_font_id: 14, // Mainframe (Orbitron)
+  display_name_effect_id: 2, // Gradient
+  display_name_colors: [0x7C3AED, 0xC4B5FD] // Purple to lavender
 };
 
 export async function applyBotNameStyle(client, guild) {
@@ -20,21 +17,24 @@ export async function applyBotNameStyle(client, guild) {
       body: BOT_NAME_STYLE
     });
 
-    const returnedStyle = response?.display_name_styles;
-    if (
-      returnedStyle &&
-      returnedStyle.font_id === BOT_NAME_STYLE.display_name_styles.font_id &&
-      returnedStyle.effect_id === BOT_NAME_STYLE.display_name_styles.effect_id &&
-      Array.isArray(returnedStyle.colors) &&
-      returnedStyle.colors.length === BOT_NAME_STYLE.display_name_styles.colors.length &&
-      returnedStyle.colors.every((color, index) => color === BOT_NAME_STYLE.display_name_styles.colors[index])
-    ) {
+    const matches =
+      response?.display_name_font_id === BOT_NAME_STYLE.display_name_font_id &&
+      response?.display_name_effect_id === BOT_NAME_STYLE.display_name_effect_id &&
+      Array.isArray(response?.display_name_colors) &&
+      response.display_name_colors.length === BOT_NAME_STYLE.display_name_colors.length &&
+      response.display_name_colors.every((color, index) => color === BOT_NAME_STYLE.display_name_colors[index]);
+
+    if (matches) {
       logger.info(`Verified configured brand display-name style in ${guild.name} (${guild.id}).`);
       return true;
     }
 
     logger.warn(
-      `Discord accepted the display-name style request for ${guild.name} (${guild.id}), but did not return a matching display_name_styles value. The style is not confirmed.`
+      `Discord did not return the expected display-name style fields for ${guild.name} (${guild.id}). Response: ${JSON.stringify({
+        font: response?.display_name_font_id ?? null,
+        effect: response?.display_name_effect_id ?? null,
+        colors: response?.display_name_colors ?? null
+      })}`
     );
     return false;
   } catch (error) {
