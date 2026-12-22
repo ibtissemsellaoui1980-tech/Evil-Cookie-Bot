@@ -78,25 +78,34 @@ export default {
             }
         }
         
-        if (welcomeConfig?.roleIds && welcomeConfig.roleIds.length > 0) {
-            const delay = welcomeConfig.autoRoleDelay || 0;
-            const singleRoleId = welcomeConfig.roleIds[0];
-            
+        const autoRoleIds = [...new Set(Array.isArray(welcomeConfig?.roleIds) ? welcomeConfig.roleIds : [])];
+        if (autoRoleIds.length > 0) {
+            const delay = Math.max(0, Number(welcomeConfig.autoRoleDelay) || 0);
+            const assignAllRoles = async () => {
+                let currentMember = member;
+                try {
+                    currentMember = await guild.members.fetch(member.id);
+                } catch (error) {
+                    logger.warn('[AutoRole] Could not refresh joining member; using join event member.', {
+                        guildId: guild.id,
+                        userId: member.id,
+                        error: error.message
+                    });
+                }
+                await assignRolesSafely(currentMember, autoRoleIds);
+            };
+
             if (delay > 0) {
-                const timeout = setTimeout(async () => {
-                    const role = guild.roles.cache.get(singleRoleId);
-                    if (role) {
-                        await assignRoleSafely(member, role);
-                    }
+                const timeout = setTimeout(() => {
+                    assignAllRoles().catch(error => logger.error('[AutoRole] Delayed role assignment failed.', {
+                        guildId: guild.id,
+                        userId: member.id,
+                        error: error.message
+                    }));
                 }, delay * 1000);
-                if (typeof timeout.unref === 'function') {
-                    timeout.unref();
-                }
+                if (typeof timeout.unref === 'function') timeout.unref();
             } else {
-                const role = guild.roles.cache.get(singleRoleId);
-                if (role) {
-                    await assignRoleSafely(member, role);
-                }
+                await assignAllRoles();
             }
         }
         
@@ -189,10 +198,79 @@ async function handleVerification(member, guild, verificationConfig, client) {
     }
 }
 
-async function assignRoleSafely(member, role) {
+async function assignRolesSafely(member, roleIds) {
+    const { guild } = member;
+    const botMember = guild.members.me;
+
+    if (!botMember?.permissions.has(PermissionFlagsBits.ManageRoles)) {
+        logger.error('[AutoRole] Cannot assign configured roles: bot is missing Manage Roles permission.', {
+            guildId: guild.id,
+            userId: member.id,
+            configuredRoleIds: roleIds
+        });
+        return;
+    }
+
+    const roles = await guild.roles.fetch().catch(error => {
+        logger.error('[AutoRole] Failed to fetch server roles.', {
+            guildId: guild.id,
+            userId: member.id,
+            error: error.message
+        });
+        return guild.roles.cache;
+    });
+
+    const assignableRoles = [];
+    for (const roleId of roleIds) {
+        const role = roles.get(roleId);
+        if (!role) {
+            logger.warn('[AutoRole] Configured role no longer exists.', { guildId: guild.id, roleId, userId: member.id });
+            continue;
+        }
+        if (role.id === guild.id || role.managed || role.position >= botMember.roles.highest.position) {
+            logger.warn('[AutoRole] Skipping role the bot cannot assign.', {
+                guildId: guild.id,
+                roleId,
+                roleName: role.name,
+                managed: role.managed,
+                rolePosition: role.position,
+                botRolePosition: botMember.roles.highest.position,
+                userId: member.id
+            });
+            continue;
+        }
+        if (!member.roles.cache.has(role.id)) assignableRoles.push(role);
+    }
+
+    if (assignableRoles.length === 0) return;
+
     try {
-        await member.roles.add(role);
+        await member.roles.add(assignableRoles, 'Automatic roles for new member');
+        logger.info('[AutoRole] Assigned configured roles to new member.', {
+            guildId: guild.id,
+            userId: member.id,
+            roleIds: assignableRoles.map(role => role.id)
+        });
     } catch (error) {
-        logger.warn(`Failed to assign role ${role.id} to member ${member.id}:`, error);
+        logger.error('[AutoRole] Bulk assignment failed; attempting roles individually.', {
+            guildId: guild.id,
+            userId: member.id,
+            roleIds: assignableRoles.map(role => role.id),
+            error: error.message
+        });
+
+        for (const role of assignableRoles) {
+            try {
+                await member.roles.add(role, 'Automatic role for new member');
+            } catch (roleError) {
+                logger.error('[AutoRole] Failed to assign individual role.', {
+                    guildId: guild.id,
+                    userId: member.id,
+                    roleId: role.id,
+                    roleName: role.name,
+                    error: roleError.message
+                });
+            }
+        }
     }
 }
