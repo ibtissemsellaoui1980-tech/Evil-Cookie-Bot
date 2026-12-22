@@ -1,8 +1,7 @@
 import { logger } from '../utils/logger.js';
-import botConfig from '../config/bot.js';
 
 // Discord's per-server display-name styles are undocumented and may change.
-// Current observed member shape: display_name_styles: { font_id, effect_id, colors }.
+// Guild member updates use flat display_name_* fields.
 const BOT_NAME_STYLE = {
   display_name_font_id: 14, // Mainframe (Orbitron)
   display_name_effect_id: 2, // Gradient
