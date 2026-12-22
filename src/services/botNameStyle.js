@@ -7,10 +7,8 @@ const BOT_NAME_STYLE = {
   display_name_styles: {
     font_id: 14, // Mainframe (Orbitron)
     effect_id: 2, // Gradient
-    colors: [
-      Number.parseInt((botConfig.embeds?.colors?.primary || '#336699').replace('#', ''), 16),
-      Number.parseInt((botConfig.embeds?.colors?.dark || '#202225').replace('#', ''), 16)
-    ]
+    // Purple-to-lavender gradient: distinct from IBABW's gold/black palette.
+    colors: [0x7C3AED, 0xC4B5FD]
   }
 };
 
