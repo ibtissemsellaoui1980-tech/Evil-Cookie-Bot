@@ -435,6 +435,39 @@ async function sendErrorResponse(interaction, embed, context = {}) {
 
         return true;
     } catch (replyError) {
+        // The original interaction response can be deleted while a button handler
+        // is still running. Editing it then returns Discord error 10008. A deferred
+        // interaction can also have a deleted original response, so try a fresh
+        // ephemeral follow-up whenever the interaction was already acknowledged.
+        if (replyError.code === 10008 && (interaction.replied || interaction.deferred)) {
+            try {
+                await interaction.followUp({ ...errorMessage, flags: MessageFlags.Ephemeral });
+                return true;
+            } catch (followUpError) {
+                if (followUpError.code === 40060 || followUpError.code === 10062 || followUpError.code === 50027) {
+                    logger.warn('Interaction token unavailable after original response was deleted:', {
+                        event: 'interaction.error.response_unavailable',
+                        errorCode: String(followUpError.code),
+                        traceId: context.traceId,
+                        guildId: interaction.guildId,
+                        userId: interaction.user?.id,
+                        command: interaction.commandName || context.command
+                    });
+                    return false;
+                }
+                logger.warn('Could not send follow-up after original interaction response was deleted:', {
+                    event: 'interaction.error.followup_failed',
+                    errorCode: String(followUpError.code || ErrorCodes.INTERACTION_RESPONSE_FAILED),
+                    traceId: context.traceId,
+                    guildId: interaction.guildId,
+                    userId: interaction.user?.id,
+                    command: interaction.commandName || context.command,
+                    error: followUpError
+                });
+                return false;
+            }
+        }
+
         if (replyError.code === 40060 || replyError.code === 10062 || replyError.code === 50027) {
             logger.warn('Interaction already acknowledged, expired, or token invalid; cannot send error response:', {
                 event: 'interaction.error.response_unavailable',
